@@ -1089,7 +1089,9 @@ GSDevice::PresentResult GSDeviceOGL::BeginPresent(bool frame_skip)
 	if (frame_skip || m_window_info.type == WindowInfo::Type::Surfaceless)
 		return PresentResult::FrameSkipped;
 
-	OMSetFBO(0);
+	// Not necessarily zero: a libretro frontend hands the core its own FBO to
+	// draw the finished frame into.
+	OMSetFBO(m_gl_context->GetDefaultFramebuffer());
 	OMSetColorMaskState();
 
 	glDisable(GL_SCISSOR_TEST);
@@ -2492,7 +2494,7 @@ void GSDeviceOGL::RenderImGui()
 
 void GSDeviceOGL::RenderBlankFrame()
 {
-	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
+	glBindFramebuffer(GL_DRAW_FRAMEBUFFER, m_gl_context->GetDefaultFramebuffer());
 	glDisable(GL_SCISSOR_TEST);
 	glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
 	glClear(GL_COLOR_BUFFER_BIT);

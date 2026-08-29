@@ -19,6 +19,10 @@
 
 #include "glad/gl.h"
 
+#if defined(ENABLE_LIBRETRO)
+#include "GS/Renderers/OpenGL/GLContextLibretro.h"
+#endif
+
 GLContext::GLContext(const WindowInfo& wi)
 	: m_wi(wi)
 {
@@ -42,6 +46,16 @@ std::unique_ptr<GLContext> GLContext::Create(const WindowInfo& wi, Error* error)
 
 	std::unique_ptr<GLContext> context;
 	Error local_error;
+
+	// A frontend-owned context wins over anything we could open ourselves: in
+	// a libretro core there is no window to attach to in the first place.
+#if defined(ENABLE_LIBRETRO)
+	if (GLContextLibretro::IsAvailable())
+	{
+		context = GLContextLibretro::Create(wi, error);
+	}
+	else
+#endif
 #if defined(_WIN32)
 	context = GLContextWGL::Create(wi, vlist, error);
 #else // Linux
