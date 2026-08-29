@@ -18,6 +18,16 @@ fi
 # Users may want to use system ffmpeg for additional features
 : ${BUILD_FFMPEG:=1}
 
+# The libretro core links no Qt UI, so its buildbot job sets BUILD_QT=0 and
+# skips the (very long) Qt, QtApng and KDDockWidgets builds.
+: ${BUILD_QT:=1}
+
+# Which macOS slice to build. arm64 is the fork's native target; the libretro
+# buildbot also ships an Intel core, and cross-builds that x86_64 slice on the
+# Apple Silicon runner (the buildbot's own Intel Mac is 10.15/clang 12, far too
+# old for the C++20 here), so every arch-dependent flag below follows this.
+: ${OSX_ARCH:=arm64}
+
 export MACOSX_DEPLOYMENT_TARGET=11.0
 
 NPROCS="$(getconf _NPROCESSORS_ONLN)"
@@ -62,8 +72,8 @@ CMAKE_COMMON=(
 	-DCMAKE_SHARED_LINKER_FLAGS="-dead_strip -dead_strip_dylibs"
 	-DCMAKE_PREFIX_PATH="$INSTALLDIR"
 	-DCMAKE_INSTALL_PREFIX="$INSTALLDIR"
-	-DCMAKE_OSX_ARCHITECTURES="arm64"
-	-DCMAKE_APPLE_SILICON_PROCESSOR="arm64"
+	-DCMAKE_OSX_ARCHITECTURES="$OSX_ARCH"
+	-DCMAKE_APPLE_SILICON_PROCESSOR="$OSX_ARCH"
 	-DCMAKE_INSTALL_NAME_DIR='$<INSTALL_PREFIX>/lib'
 )
 
@@ -138,13 +148,15 @@ make -C build install
 cd ..
 
 if [ "$BUILD_FFMPEG" -ne 0 ]; then
+	# The arm64 slice has no x86 assembler to feed; the x86_64 one keeps it.
+	if [ "$OSX_ARCH" = "arm64" ]; then FFMPEG_ASM_ARG="--disable-x86asm"; else FFMPEG_ASM_ARG=""; fi
 	echo "Installing FFmpeg..."
 	rm -fr "ffmpeg-$FFMPEG"
 	tar xf "ffmpeg-$FFMPEG.tar.xz"
 	cd "ffmpeg-$FFMPEG"
 	LDFLAGS="-dead_strip $LDFLAGS" CFLAGS="-Os $CFLAGS" CXXFLAGS="-Os $CXXFLAGS" \
 		./configure --prefix="$INSTALLDIR" \
-		--enable-cross-compile --arch=arm64 --cc='clang -arch arm64' --cxx='clang++ -arch arm64' --disable-x86asm \
+		--enable-cross-compile --arch="$OSX_ARCH" --cc="clang -arch $OSX_ARCH" --cxx="clang++ -arch $OSX_ARCH" $FFMPEG_ASM_ARG \
 		--disable-all --disable-autodetect --disable-static --enable-shared \
 		--enable-avcodec --enable-avformat --enable-avutil --enable-swresample --enable-swscale \
 		--enable-audiotoolbox --enable-videotoolbox \
@@ -239,11 +251,12 @@ tar xf "v$MOLTENVK.tar.gz"
 cd "MoltenVK-${MOLTENVK}"
 sed -i '' 's/xcodebuild "$@"/xcodebuild $XCODEBUILD_EXTRA_ARGS "$@"/g' fetchDependencies
 sed -i '' 's/XCODEBUILD :=/XCODEBUILD ?=/g' Makefile
-XCODEBUILD_EXTRA_ARGS="VALID_ARCHS=arm64" ./fetchDependencies --macos
-XCODEBUILD="set -o pipefail && xcodebuild VALID_ARCHS=arm64" make macos MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0 MVK_CONFIG_USE_METAL_PRIVATE_API=1
+XCODEBUILD_EXTRA_ARGS="VALID_ARCHS=$OSX_ARCH" ./fetchDependencies --macos
+XCODEBUILD="set -o pipefail && xcodebuild VALID_ARCHS=$OSX_ARCH" make macos MVK_CONFIG_USE_METAL_ARGUMENT_BUFFERS=0 MVK_CONFIG_USE_METAL_PRIVATE_API=1
 cp Package/Latest/MoltenVK/dynamic/dylib/macOS/libMoltenVK.dylib "$INSTALLDIR/lib/"
 cd ..
 
+if [ "$BUILD_QT" -ne 0 ]; then
 echo "Installing Qt Base..."
 rm -fr "qtbase-everywhere-src-$QT"
 tar xf "qtbase-everywhere-src-$QT.tar.xz"
@@ -282,7 +295,9 @@ cmake -B build "${CMAKE_COMMON[@]}" -DCMAKE_BUILD_TYPE=MinSizeRel -DFEATURE_dbus
 make -C build "-j$NPROCS"
 make -C build install
 cd ..
+fi
 
+if [ "$BUILD_QT" -ne 0 ]; then
 echo "Installing Qt SVG..."
 rm -fr "qtsvg-everywhere-src-$QT"
 tar xf "qtsvg-everywhere-src-$QT.tar.xz"
@@ -293,7 +308,9 @@ cd build
 make "-j$NPROCS"
 make install
 cd ../..
+fi
 
+if [ "$BUILD_QT" -ne 0 ]; then
 echo "Installing Qt Image Formats..."
 rm -fr "qtimageformats-everywhere-src-$QT"
 tar xf "qtimageformats-everywhere-src-$QT.tar.xz"
@@ -304,7 +321,9 @@ cd build
 make "-j$NPROCS"
 make install
 cd ../..
+fi
 
+if [ "$BUILD_QT" -ne 0 ]; then
 echo "Installing Qt Tools..."
 rm -fr "qttools-everywhere-src-$QT"
 tar xf "qttools-everywhere-src-$QT.tar.xz"
@@ -315,6 +334,7 @@ cd build
 make "-j$NPROCS"
 make install
 cd ../..
+fi
 
 echo "Building shaderc..."
 rm -fr "shaderc-$SHADERC"
@@ -334,6 +354,7 @@ make -C build "-j$NPROCS"
 make -C build install
 cd ..
 
+if [ "$BUILD_QT" -ne 0 ]; then
 echo "Installing Qt Translations..."
 rm -fr "qttranslations-everywhere-src-$QT"
 tar xf "qttranslations-everywhere-src-$QT.tar.xz"
@@ -344,7 +365,9 @@ cd build
 make "-j$NPROCS"
 make install
 cd ../..
+fi
 
+if [ "$BUILD_QT" -ne 0 ]; then
 echo "Building Qt APNG..."
 rm -fr "QtApng-$QTAPNG"
 tar xf "QtApng-$QTAPNG.tar.gz"
@@ -354,7 +377,9 @@ cmake "${CMAKE_COMMON[@]}" -B build
 make -C build "-j$NPROCS"
 make -C build install
 cd ..
+fi
 
+if [ "$BUILD_QT" -ne 0 ]; then
 echo "Building KDDockWidgets..."
 rm -fr "KDDockWidgets-$KDDOCKWIDGETS"
 tar xf "KDDockWidgets-$KDDOCKWIDGETS.tar.gz"
@@ -363,6 +388,7 @@ cmake "${CMAKE_COMMON[@]}" -DKDDockWidgets_QT6=true -DKDDockWidgets_EXAMPLES=fal
 make -C build "-j$NPROCS"
 make -C build install
 cd ..
+fi
 
 echo "Building PlutoVG..."
 rm -fr "plutovg-$PLUTOVG"
