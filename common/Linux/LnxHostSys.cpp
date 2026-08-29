@@ -17,6 +17,10 @@
 #include <unistd.h>
 #ifndef __APPLE__
 #include <ucontext.h>
+
+#if defined(__ANDROID__)
+#include <android/sharedmem.h>
+#endif
 #endif
 
 #include "fmt/format.h"
@@ -63,6 +67,20 @@ std::string HostSys::GetFileMappingName(const char* prefix)
 
 void* HostSys::CreateSharedMemory(const char* name, size_t size)
 {
+#if defined(__ANDROID__)
+	// bionic has no POSIX shared memory - no shm_open, no /dev/shm. The
+	// platform's own anonymous shared memory does the same job: a file
+	// descriptor that can be mapped at several addresses at once, which is all
+	// the fastmem mapping needs. It is sized at creation, so no ftruncate, and
+	// it is anonymous already, so no unlink.
+	const int fd = ASharedMemory_create(name, size);
+	if (fd < 0)
+	{
+		std::fprintf(stderr, "ASharedMemory_create(%zu) failed: %d\n", size, errno);
+		return nullptr;
+	}
+	return reinterpret_cast<void*>(static_cast<intptr_t>(fd));
+#else
 	const int fd = shm_open(name, O_CREAT | O_EXCL | O_RDWR, 0600);
 	if (fd < 0)
 	{
@@ -81,6 +99,7 @@ void* HostSys::CreateSharedMemory(const char* name, size_t size)
 	}
 
 	return reinterpret_cast<void*>(static_cast<intptr_t>(fd));
+#endif
 }
 
 void HostSys::DestroySharedMemory(void* ptr)

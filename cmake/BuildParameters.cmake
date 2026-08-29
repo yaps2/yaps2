@@ -90,8 +90,23 @@ mark_as_advanced(CMAKE_C_FLAGS_DEVEL CMAKE_CXX_FLAGS_DEVEL CMAKE_LINKER_FLAGS_DE
 #-------------------------------------------------------------------------------
 # Select the architecture
 #-------------------------------------------------------------------------------
-if("${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "x86_64" OR "${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "amd64" OR
-   "${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "AMD64" OR "${CMAKE_OSX_ARCHITECTURES}" STREQUAL "x86_64")
+# The target's processor, not the host's. They are the same for a native build,
+# which is why the host variable worked here for so long, but an NDK or MinGW
+# cross build sets only CMAKE_SYSTEM_PROCESSOR - and an aarch64 Android target
+# configured from an x86_64 runner would otherwise take the x86 branch below and
+# hand clang -msse4.1. Apple keeps its own answer in CMAKE_OSX_ARCHITECTURES,
+# which is checked first because it is what decides a cross-built slice there.
+if(CMAKE_OSX_ARCHITECTURES)
+	set(PCSX2_TARGET_PROCESSOR "${CMAKE_OSX_ARCHITECTURES}")
+elseif(CMAKE_SYSTEM_PROCESSOR)
+	set(PCSX2_TARGET_PROCESSOR "${CMAKE_SYSTEM_PROCESSOR}")
+else()
+	set(PCSX2_TARGET_PROCESSOR "${CMAKE_HOST_SYSTEM_PROCESSOR}")
+endif()
+message(STATUS "Target processor: ${PCSX2_TARGET_PROCESSOR}")
+
+if("${PCSX2_TARGET_PROCESSOR}" STREQUAL "x86_64" OR "${PCSX2_TARGET_PROCESSOR}" STREQUAL "amd64" OR
+   "${PCSX2_TARGET_PROCESSOR}" STREQUAL "AMD64")
 	# Multi-ISA only exists on x86.
 	option(DISABLE_ADVANCE_SIMD "Disable advance use of SIMD (SSE2+ & AVX)" OFF)
 
@@ -122,9 +137,8 @@ if("${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "x86_64" OR "${CMAKE_HOST_SYSTEM_PR
 			endif()
 		endif()
 	endif()
-elseif("${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "arm64" OR "${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "aarch64" OR
-       "${CMAKE_OSX_ARCHITECTURES}" STREQUAL "arm64")
-	message(STATUS "Building for Apple Silicon (ARM64).")
+elseif("${PCSX2_TARGET_PROCESSOR}" STREQUAL "arm64" OR "${PCSX2_TARGET_PROCESSOR}" STREQUAL "aarch64")
+	message(STATUS "Building for ARM64.")
 	set(ARCH_ARM64 TRUE)
 	if(APPLE)
 		# Min spec is an M1. +crypto because -march is the flag clang resolves
@@ -144,7 +158,14 @@ elseif("${CMAKE_HOST_SYSTEM_PROCESSOR}" STREQUAL "arm64" OR "${CMAKE_HOST_SYSTEM
 		# compile line, so unconditionally adding it here silently overrides any
 		# user -march (proven by a casal SIGILL on a real A53 device).
 		if(NOT CMAKE_CXX_FLAGS MATCHES "-march=")
-			add_compile_options("-march=armv8.1-a")
+			if(ANDROID)
+				# The arm64-v8a ABI's baseline is ARMv8.0, and plenty of shipped
+				# devices are in-order cores without LSE, where the v8.1 atomics
+				# fault. +crc is in the ABI and free.
+				add_compile_options("-march=armv8-a+crc")
+			else()
+				add_compile_options("-march=armv8.1-a")
+			endif()
 		endif()
 	endif()
 

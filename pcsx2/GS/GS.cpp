@@ -1054,12 +1054,27 @@ void GSFreeWrappedMemory(void* ptr, size_t size, size_t repeat)
 #include <fcntl.h>
 #include <unistd.h>
 
+#if defined(__ANDROID__)
+#include <android/sharedmem.h>
+#endif
+
 void* GSAllocateWrappedMemory(size_t size, size_t repeat)
 {
 	// No static fd: the mappings keep the shm object alive, so the descriptor
 	// closes before returning and multiple wrapped allocations can coexist
 	// (the GV7 two-object split runs two GSStates, each with a wrapped vm).
 	const char* file_name = "/GS.mem";
+#if defined(__ANDROID__)
+	// bionic has no POSIX shared memory. The platform's anonymous shared
+	// memory gives the same thing the wrapping needs - one descriptor mapped
+	// at several addresses - and is sized at creation, so no ftruncate.
+	const int fd = ASharedMemory_create(file_name, repeat * size);
+	if (fd < 0)
+	{
+		fprintf(stderr, "Failed to create shared memory due to %s\n", strerror(errno));
+		return nullptr;
+	}
+#else
 	const int fd = shm_open(file_name, O_RDWR | O_CREAT | O_EXCL, 0600);
 	if (fd != -1)
 	{
@@ -1073,6 +1088,7 @@ void* GSAllocateWrappedMemory(size_t size, size_t repeat)
 
 	if (ftruncate(fd, repeat * size) < 0)
 		fprintf(stderr, "Failed to reserve memory due to %s\n", strerror(errno));
+#endif
 
 	void* fifo = mmap(nullptr, size * repeat, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
 

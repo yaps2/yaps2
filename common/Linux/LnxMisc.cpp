@@ -13,8 +13,14 @@
 
 #include "fmt/format.h"
 
+// Android has no session bus to inhibit a screensaver on, and no libdbus in
+// the NDK either, so the whole D-Bus path is left out there.
+#if !defined(__ANDROID__)
 #include <dbus/dbus.h>
+#endif
+#if !defined(__ANDROID__)
 #include <spawn.h>
+#endif
 #include <sys/sysinfo.h>
 #include <sys/time.h>
 #include <sys/wait.h>
@@ -163,6 +169,7 @@ std::string GetOSVersionString()
 #endif
 }
 
+#if !defined(__ANDROID__)
 static bool SetScreensaverInhibitDBus(const bool inhibit_requested, const char* program_name, const char* reason)
 {
 	static dbus_uint32_t s_cookie;
@@ -242,9 +249,16 @@ static bool SetScreensaverInhibitDBus(const bool inhibit_requested, const char* 
 	return true;
 }
 
+#endif // !__ANDROID__
+
 bool Common::InhibitScreensaver(bool inhibit)
 {
+#if defined(__ANDROID__)
+	// The frontend owns the screen here.
+	return false;
+#else
 	return SetScreensaverInhibitDBus(inhibit, "PCSX2", "PCSX2 VM is running.");
+#endif
 }
 
 #if defined(X11_API)
@@ -356,7 +370,9 @@ void Common::DetachMousePositionCb()
 
 bool Common::PlaySoundAsync(const char* path)
 {
-#ifdef __linux__
+	// Android defines __linux__ too, but has none of these players - and no
+	// posix_spawn below API 28 either.
+#if defined(__linux__) && !defined(__ANDROID__)
 	// This is... pretty awful. But I can't think of a better way without linking to e.g. gstreamer.
 	const char* cmdname = "aplay";
 	const char* argv[] = {cmdname, path, nullptr};
