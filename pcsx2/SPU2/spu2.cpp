@@ -13,6 +13,7 @@
 #include "VMManager.h"
 
 #include "common/Error.h"
+#include "common/MinGWOutOfLine.h"
 
 const StereoOut32 StereoOut32::Empty(0, 0);
 

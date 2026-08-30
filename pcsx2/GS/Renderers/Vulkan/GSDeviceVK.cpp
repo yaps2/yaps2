@@ -55,6 +55,7 @@ namespace
 #include <limits>
 #include <mutex>
 #include <sstream>
+#include "common/MinGWOutOfLine.h"
 
 // Tweakables
 enum : u32

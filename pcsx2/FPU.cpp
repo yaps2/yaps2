@@ -4,6 +4,7 @@
 #include "Common.h"
 
 #include <cmath>
+#include "common/MinGWOutOfLine.h"
 
 // Helper Macros
 //****************************************************************
