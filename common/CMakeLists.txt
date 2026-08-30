@@ -70,6 +70,7 @@ target_sources(common PRIVATE
 	ProgressCallback.h
 	ReadbackSpinManager.h
 	RedtapeWilCom.h
+	MinGWWil.h
 	RedtapeWindows.h
 	ScopedGuard.h
 	SettingsInterface.h
@@ -128,9 +129,14 @@ if(ARCH_X86)
 endif()
 
 if(WIN32)
-	enable_language(ASM_MASM)
+	if(MSVC)
+		# MASM, and MSVC has no inline asm on x64. A MinGW build has no
+		# assembler for this file and does have inline asm, so FastJmp.cpp
+		# carries a Win64 version of the same two functions there.
+		enable_language(ASM_MASM)
+		target_sources(common PRIVATE FastJmp.asm)
+	endif()
 	target_sources(common PRIVATE
-		FastJmp.asm
 		HTTPDownloaderWinHTTP.cpp
 		HTTPDownloaderWinHTTP.h
 		StackWalker.cpp
