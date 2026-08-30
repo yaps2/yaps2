@@ -2,7 +2,7 @@ name: libretro preflight
 
 on:
   push:
-    branches: [ libretro-windows ]
+    branches: [ libretro-windows, libretro-buildbot-fixes ]
   workflow_dispatch:
 
 jobs:
