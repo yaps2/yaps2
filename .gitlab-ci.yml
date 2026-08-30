@@ -1,8 +1,9 @@
 # DESCRIPTION: GitLab CI/CD for libRetro (NOT FOR GitLab-proper)
 #
 # Builds the core on the libretro buildbot (git.libretro.com mirror) for Linux
-# x86_64/aarch64, macOS arm64/x86_64 and Android arm64-v8a/x86_64. Inert on GitHub — the GitHub Actions
-# workflows under .github/workflows/ are the project's own CI.
+# x86_64/aarch64, macOS arm64/x86_64, Android arm64-v8a/x86_64 and Windows x64.
+# Inert on GitHub — the GitHub Actions workflows under .github/workflows/ are
+# the project's own CI.
 #
 # The buildbot containers ship no Clang and none of the pinned third-party
 # libraries, so before_script installs clang-17 from apt.llvm.org and reuses
@@ -145,6 +146,7 @@
       -DDISABLE_ADVANCE_SIMD=TRUE
       -DOVERRIDE_HOST_PAGE_SIZE=4096
       -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+      -DCMAKE_SHARED_LINKER_FLAGS_INIT=-s
   cache:
     key:
       files:
@@ -164,6 +166,58 @@
           ./.github/workflows/scripts/android/build-dependencies.sh "$CI_PROJECT_DIR/.deps"
       fi
 
+# Windows is cross-compiled with mingw-w64 rather than MSVC: the buildbot's
+# MSVC image is Visual Studio 2019 16.8, which is short of the C++20 this
+# emulator uses. The template's own MXE image is not used either - its gcc 11
+# predates some of the same library pieces - so this job starts from a stock
+# Ubuntu 24.04 (mingw-w64 gcc 13) and builds the pinned dependencies from
+# source, the way the Linux and macOS jobs above do.
+.core-defs-windows:
+  extends: .core-defs
+  variables:
+    # The DLL stays in the target's own directory: the top-level CMakeLists
+    # redirects library output to bin/ only under `UNIX AND NOT APPLE`.
+    EXTRA_PATH: pcsx2-libretro
+    CMAKE: cmake
+    # The template strips with the host's `strip`, which does not know PE;
+    # link the DLL stripped instead.
+    STRIP_CORE_LIB: 0
+    CORE_ARGS: >-
+      -DCMAKE_TOOLCHAIN_FILE=$CI_PROJECT_DIR/.github/workflows/scripts/windows/mingw-toolchain.cmake
+      -DCMAKE_PREFIX_PATH=$CI_PROJECT_DIR/.deps
+      -DCMAKE_FIND_ROOT_PATH=$CI_PROJECT_DIR/.deps;/usr/x86_64-w64-mingw32
+      -DENABLE_LIBRETRO=ON
+      -DENABLE_QT_UI=OFF
+      -DENABLE_SDL_FRONTEND=OFF
+      -DENABLE_GSRUNNER=OFF
+      -DENABLE_TESTS=OFF
+      -DENABLE_RECOMPILER_TEST_HOOKS=OFF
+      -DENABLE_SETCAP=OFF
+      -DUSE_BACKTRACE=OFF
+      -DUSE_D3D=OFF
+      -DDISABLE_ADVANCE_SIMD=TRUE
+      -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON
+  cache:
+    key:
+      files:
+        - .github/workflows/scripts/windows/build-dependencies-mingw.sh
+        - .github/workflows/scripts/windows/mingw-toolchain.cmake
+      prefix: mingw-deps
+    paths:
+      - .deps/
+  before_script:
+    - export NUMPROC=$(($(nproc) / 2)); [ "$NUMPROC" -lt 1 ] && export NUMPROC=1
+    - export DEBIAN_FRONTEND=noninteractive
+    - apt-get update
+    - >-
+      apt-get -y install
+      g++-mingw-w64-x86-64-posix gcc-mingw-w64-x86-64-posix
+      build-essential ca-certificates cmake curl git ninja-build nasm pkg-config python3
+    - |
+      if [ ! -f "$CI_PROJECT_DIR/.deps/lib/libshaderc_combined.a" ]; then
+        ./.github/workflows/scripts/windows/build-dependencies-mingw.sh "$CI_PROJECT_DIR/.deps"
+      fi
+
 # Inclusion templates, required for the build to work
 include:
   # Linux
@@ -180,6 +234,10 @@ include:
   # Android (the NDK cross-build).
   - project: 'libretro-infrastructure/ci-templates'
     file: '/android-cmake.yml'
+
+  # Windows (the mingw-w64 cross-build).
+  - project: 'libretro-infrastructure/ci-templates'
+    file: '/windows-cmake-mingw.yml'
 
 # Stages for building
 stages:
@@ -232,6 +290,14 @@ libretro-build-osx-x64:
     - mac-apple-silicon
   variables:
     CMAKE_OSX_EXTRA: -DCMAKE_OSX_ARCHITECTURES=x86_64 -DCMAKE_SYSTEM_PROCESSOR=x86_64
+
+# Windows 64-bit, cross-compiled with mingw-w64 on Ubuntu 24.04 - see
+# .core-defs-windows for why neither the MSVC nor the MXE image is used.
+libretro-build-windows-x64:
+  extends:
+    - .libretro-windows-cmake-x86_64
+    - .core-defs-windows
+  image: ubuntu:24.04
 
 ################################### CELLULAR #################################
 # Android. Both 64-bit ABIs; armeabi-v7a is not built, the emulator is 64-bit
