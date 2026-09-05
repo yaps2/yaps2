@@ -1,4 +1,4 @@
-# yaps2
+# yaps2 is discontinued.  This recompiler has merged into [ARMSX2](https://armsx2.net) where we have resumed development
 
 This is a fork of [PCSX2](https://pcsx2.net/) targeting ARM based linux handheld devices.  We're aiming to be performant and compatible on lower end ARM hardware, and adopt a "by any means" philosophy.
 
